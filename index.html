@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>현장 사진 올리기</title>
+<style>
+:root{color-scheme:light;--ink:#141c2b;--sub:#56607a;--blue:#1747c9;--tint:#e3eafc;--line:#d9deea;--ok:#0a7a4b;--bad:#c4281c}
+body.after{--blue:#b54708;--tint:#fdebd9}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff;color:var(--ink);font:17px/1.5 "Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:anywhere;padding-bottom:104px}
+header{background:var(--blue);color:#fff;padding:16px 20px 14px}
+h1{margin:0;font-size:28px;line-height:1.15;font-weight:800}
+header p{margin:5px 0 0;font-size:15px}
+header .when{font-weight:700}
+main,header>div{max-width:560px;margin:0 auto}
+.tabs{display:grid;grid-template-columns:1fr 1fr;position:sticky;top:0;background:#fff;z-index:2}
+.tabs button{border:0;border-bottom:4px solid var(--c);background:var(--t);font:inherit;font-size:18px;font-weight:700;color:var(--c);min-height:52px}
+#tab-before{--c:#1747c9;--t:#e3eafc}#tab-after{--c:#b54708;--t:#fdebd9}
+.tabs button[aria-selected=true]{background:var(--c);color:#fff}
+.lead{margin:12px 20px 0;font-size:14px;color:var(--sub)}
+section{padding:12px 20px 14px;border-bottom:1px solid var(--line)}
+h2{margin:0;font-size:20px;display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+h2 span{font-size:15px;color:var(--sub);font-weight:600;white-space:nowrap}
+h2 span.has{color:var(--ok)}
+section p{margin:2px 0 8px;color:var(--sub);font-size:14px}
+.pick{display:grid;grid-template-columns:3fr 2fr;gap:8px}
+.pick.three{grid-template-columns:3fr 2fr 1fr}
+.pick label{position:relative;display:flex;align-items:center;justify-content:center;min-height:50px;border-radius:10px;border:2px solid var(--blue);color:var(--blue);font-weight:700;overflow:hidden;cursor:pointer}
+.pick label:first-child{background:var(--blue);color:#fff}
+input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px}
+label:focus-within{outline:3px solid #ffb300;outline-offset:2px}
+.must{margin:0 0 10px;padding:9px 14px;font-size:14px;border-radius:10px;background:#ffe27a}
+.must ol{margin:2px 0 0;padding-left:22px}
+ul{list-style:none;margin:10px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+ul:empty{display:none}
+ul li{aspect-ratio:1;border-radius:8px;background:#e9edf6 center/cover;position:relative;overflow:hidden;display:flex;align-items:flex-end}
+ul li b{width:100%;padding:3px 4px;font-size:13px;text-align:center;background:rgba(20,28,43,.78);color:#fff}
+ul li.done b{background:var(--ok)}ul li.fail b{background:var(--bad)}
+#bar{position:fixed;left:0;right:0;bottom:0;background:var(--ink);color:#fff;padding:16px 20px;padding-bottom:max(16px,env(safe-area-inset-bottom));font-weight:700;z-index:3}
+#bar.done{background:var(--ok)}#bar.fail{background:var(--bad)}
+#bar div{max-width:560px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px}
+#bar button{flex:none;font:inherit;min-height:44px;padding:0 16px;border:0;border-radius:8px;background:#fff;color:var(--bad);white-space:nowrap}
+.closed{padding:72px 24px;text-align:center}
+.closed button{font:inherit;font-weight:700;min-height:50px;padding:0 24px;border:0;border-radius:10px;background:var(--blue);color:#fff}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="bar" role="status" hidden><div><span id="msg"></span><button id="retry" hidden>다시 올리기</button></div></div>
+<script>
+{
+const API = 'https://script.google.com/macros/s/AKfycbyONAPyOFbxnheH-uEQ8bAJvTwAiiRylosGuw81fMzuZJ5wkGtUQCZ7YFKmxHTFPwE2/exec';
+const KEY = new URLSearchParams(location.search).get('k') || '';
+let D = { ok: false, counts: {} };
+// 구글 로그인 정보를 보내지 않으므로(omit) 구글 계정이 몇 개든 똑같이 열립니다.
+async function call(body) {
+  const stop = new AbortController(), t = setTimeout(() => stop.abort(), 180000);
+  let r;
+  try {
+    r = await fetch(API, { method: 'POST', credentials: 'omit', signal: stop.signal, body: JSON.stringify(Object.assign({ k: KEY }, body)) }).then(x => x.json());
+  } catch (e) { throw new Error('인터넷 연결을 확인해 주세요.'); }
+  finally { clearTimeout(t); }
+  if (!r.ok) throw new Error(r.error);
+  return r;
+}
+const PHASES = {
+  before: { tab: '실측 시', lead: '실측지와 시공 전 사진을 올려 주세요. 꼼꼼한 실측, 친절한 응대 부탁드립니다.', cats: ['sheet', 'before'] },
+  after: { tab: '시공 후', lead: '하루종일 수고 많으셨습니다. 시공 후 사진을 올려 주세요.', cats: ['after'] },
+};
+const CATS = {
+  sheet: { title: '실측지', hint: '글씨와 치수가 다 보이게 찍어 주세요.', pdf: true },
+  before: { title: '시공 전 사진', hint: '시공할 창마다 한 장씩 찍어 주세요.' },
+  after: { title: '시공 후 사진', hint: '수직 수평을 잘 맞춰서 정성스럽게 찍어 주세요.',
+    must: { title: 'BRP·그린리모델링 현장은 이 사진도 함께', items: ['유리에 인쇄된 문구', '에너지 효율등급 표지가 보이는 창호'] } },
+};
+const MAX_SIDE = 2560, QUALITY = 0.86, MAX_BYTES = 25 * 1024 * 1024;
+const $ = id => document.getElementById(id);
+const esc = s => String(s || '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const day = s => { const m = String(s || '').match(/(\d{4})\D+(\d+)\D+(\d+)/); return m ? +m[2] + '월 ' + +m[3] + '일' : ''; };
+const jobs = [];
+let running = 0;
+
+function closed(title, text, again) {
+  $('app').innerHTML = '<div class="closed"><h1>' + title + '</h1><p>' + text + '</p>' + (again ? '<button id="again">다시 열기</button>' : '') + '</div>';
+  if (again) $('again').addEventListener('click', open_);
+}
+function open_() {
+  $('app').innerHTML = '<div class="closed" role="status"><p>현장 정보를 불러오는 중이에요.</p></div>';
+  if (!KEY) { D = { ok: false }; draw_(); return; }
+  call({ op: 'open' }).then(r => { D = r.data; draw_(); })
+    .catch(() => closed('불러오지 못했어요', '인터넷 연결을 확인하고 다시 열어 주세요.', true));
+}
+function draw_() {
+if (!D.ok) {
+  $('app').innerHTML = '<div class="closed"><h1>열 수 없는 주소예요</h1><p>카톡으로 받은 버튼을 다시 눌러 보시고, 그래도 안 되면 담당자에게 알려 주세요.</p></div>';
+} else {
+  const when = [day(D.survey) && '실측 ' + day(D.survey), day(D.work) && '시공 ' + day(D.work)].filter(Boolean).join(' · ');
+  $('app').innerHTML =
+    `<header><div><h1>${esc(D.name)} 고객님 현장</h1><p>${esc([D.address, D.complex].filter(Boolean).join(' '))}</p>${when ? `<p class="when">${when}</p>` : ''}</div></header>
+    <main><div class="tabs" role="tablist">${Object.keys(PHASES).map(p => `<button role="tab" id="tab-${p}" aria-controls="pane-${p}">${PHASES[p].tab}</button>`).join('')}</div>
+    ${Object.keys(PHASES).map(p => `<div role="tabpanel" id="pane-${p}" aria-labelledby="tab-${p}"><p class="lead">${PHASES[p].lead}</p>${PHASES[p].cats.map(section).join('')}</div>`).join('')}</main>`;
+  Object.keys(PHASES).forEach(p => $('tab-' + p).addEventListener('click', () => show(p)));
+  document.querySelectorAll('input[type=file]').forEach(i => i.addEventListener('change', () => { add(i.dataset.cat, i.files); i.value = ''; }));
+  $('retry').addEventListener('click', () => { jobs.forEach(j => { if (j.state === 'fail' && !j.fatal) set(j, 'wait'); }); pump(); });
+  addEventListener('beforeunload', e => { if (jobs.some(j => j.state === 'wait' || j.state === 'send')) { e.preventDefault(); e.returnValue = ''; } });
+  Object.keys(CATS).forEach(count);
+  show(D.phase);
+}
+}
+open_();
+
+function section(c) {
+  const k = CATS[c];
+  return `<section><h2>${k.title}<span id="n-${c}"></span></h2><p>${k.hint}</p>
+    ${k.must ? `<div class="must"><b>${k.must.title}</b><ol>${k.must.items.map(x => `<li>${x}</li>`).join('')}</ol></div>` : ''}
+    <div class="pick${k.pdf ? ' three' : ''}"><label>사진 고르기<input type="file" accept="image/*" multiple data-cat="${c}"></label>
+    <label>바로 찍기<input type="file" accept="image/*" capture="environment" data-cat="${c}"></label>
+    ${k.pdf ? `<label class="pdf">PDF<input type="file" accept="application/pdf" multiple data-cat="${c}"></label>` : ''}</div>
+    <ul id="l-${c}"></ul></section>`;
+}
+function show(p) {
+  document.body.className = p;
+  Object.keys(PHASES).forEach(x => { $('pane-' + x).hidden = x !== p; $('tab-' + x).setAttribute('aria-selected', x === p); });
+}
+function count(c) {
+  const n = D.counts[c] || 0;
+  $('n-' + c).textContent = n ? n + '장 올림' : '아직 없음';
+  $('n-' + c).className = n ? 'has' : '';
+}
+function stamp() {
+  const d = new Date(), z = n => String(n).padStart(2, '0');
+  return '' + d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '_' + z(d.getHours()) + z(d.getMinutes()) + z(d.getSeconds()) +
+    '_' + (Math.random().toString(36).slice(2) + '000000').slice(0, 6);
+}
+function add(cat, files) {
+  [...files].forEach(f => {
+    const li = document.createElement('li');
+    li.innerHTML = '<b></b>';
+    $('l-' + cat).append(li);
+    const j = { cat, file: f, id: stamp(), li };
+    jobs.push(j);
+    set(j, 'wait');
+  });
+  pump();
+}
+function set(j, state, text) {
+  j.state = state;
+  j.li.className = state;
+  j.li.firstChild.textContent = text || { wait: '기다림', send: '올리는 중', done: '완료', fail: '실패' }[state];
+  bar();
+}
+function bar() {
+  const n = s => jobs.filter(j => j.state === s).length, left = n('wait') + n('send'), fail = n('fail');
+  $('bar').hidden = !jobs.length;
+  $('bar').className = left ? '' : fail ? 'fail' : 'done';
+  const why = (jobs.find(j => j.state === 'fail') || {}).why;
+  $('msg').textContent = left ? `올리는 중 ${jobs.length - left}/${jobs.length} · 화면을 닫지 마세요`
+    : fail ? `${fail}장을 못 올렸어요. ${why || ''}` : `${jobs.length}장 모두 올렸어요. 닫으셔도 됩니다.`;
+  $('retry').hidden = !!left || !jobs.some(j => j.state === 'fail' && !j.fatal);
+}
+function pump() {
+  while (running < 2) {
+    const j = jobs.find(x => x.state === 'wait');
+    if (!j) return;
+    running++;
+    set(j, 'send');
+    send(j).then(n => { D.counts[j.cat] = Math.max(D.counts[j.cat] || 0, n); count(j.cat); j.file = null; set(j, 'done'); })
+      .catch(e => { j.why = e && e.message ? e.message.replace(/^(Error|Exception):\s*/, '') : '인터넷 연결을 확인해 주세요.'; set(j, 'fail'); })
+      .finally(() => { running--; pump(); });
+  }
+}
+async function send(j) {
+  const f = await shrink(j);
+  if (!/^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/.test(f.type)) { j.fatal = true; throw new Error('사진이나 PDF만 올릴 수 있어요.'); }
+  if (f.blob.size > MAX_BYTES) { j.fatal = true; throw new Error('25MB보다 큰 파일이에요.'); }
+  const b64 = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(new Error('파일을 읽지 못했어요.')); r.readAsDataURL(f.blob); });
+  return (await call({ op: 'save', cat: j.cat, id: j.id, mime: f.type, b64 })).n;
+}
+// 긴 변 2560px로 줄여 빨리 올립니다. 휴대폰이 못 여는 형식은 원본 그대로 보냅니다.
+async function shrink(j) {
+  const raw = j.file, ext = (raw.name.split('.').pop() || '').toLowerCase();
+  const type = raw.type || { heic: 'image/heic', heif: 'image/heif', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', pdf: 'application/pdf' }[ext] || '';
+  if (type === 'application/pdf') return { blob: raw, type };
+  const url = URL.createObjectURL(raw);
+  try {
+    const img = new Image();
+    await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = url; });
+    const draw = (side, q) => {
+      const s = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+      return q ? new Promise(ok => c.toBlob(ok, 'image/jpeg', q)) : c.toDataURL('image/jpeg', 0.7);
+    };
+    j.li.style.backgroundImage = `url(${draw(240)})`;
+    const blob = await draw(MAX_SIDE, QUALITY);
+    return blob ? { blob, type: 'image/jpeg' } : { blob: raw, type };
+  } catch (e) {
+    return { blob: raw, type };
+  } finally { URL.revokeObjectURL(url); }
+}
+}
+</script>
+</body>
+</html>
