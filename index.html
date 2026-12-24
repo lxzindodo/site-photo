@@ -75,6 +75,7 @@ const PHASES = {
   before: { tab: '실측 시', lead: '실측지와 시공 전 사진을 올려 주세요. 꼼꼼한 실측, 친절한 응대 부탁드립니다.', cats: ['sheet', 'before'] },
   after: { tab: '시공 후', lead: '하루종일 수고 많으셨습니다. 시공 후 사진을 올려 주세요.', cats: ['after'] },
 };
+const phases = () => D.only ? [D.only] : Object.keys(PHASES);   // 타일·도장팀 주소는 시공 후만 보입니다.
 const CATS = {
   sheet: { title: '실측지', hint: '글씨와 치수가 다 보이게 찍어 주세요.', pdf: true },
   before: { title: '시공 전 사진', hint: '시공할 창마다 한 장씩 찍어 주세요.' },
@@ -105,13 +106,13 @@ if (!D.ok) {
   const when = [day(D.survey) && '실측 ' + day(D.survey), day(D.work) && '시공 ' + day(D.work)].filter(Boolean).join(' · ');
   $('app').innerHTML =
     `<header><div><h1>${esc(D.name)} 고객님 현장</h1><p>${esc([D.address, D.complex].filter(Boolean).join(' '))}</p>${when ? `<p class="when">${when}</p>` : ''}</div></header>
-    <main><div class="tabs" role="tablist">${Object.keys(PHASES).map(p => `<button role="tab" id="tab-${p}" aria-controls="pane-${p}">${PHASES[p].tab}</button>`).join('')}</div>
-    ${Object.keys(PHASES).map(p => `<div role="tabpanel" id="pane-${p}" aria-labelledby="tab-${p}"><p class="lead">${PHASES[p].lead}</p>${PHASES[p].cats.map(section).join('')}</div>`).join('')}</main>`;
-  Object.keys(PHASES).forEach(p => $('tab-' + p).addEventListener('click', () => show(p)));
+    <main><div class="tabs" role="tablist"${D.only ? ' hidden' : ''}>${phases().map(p => `<button role="tab" id="tab-${p}" aria-controls="pane-${p}">${PHASES[p].tab}</button>`).join('')}</div>
+    ${phases().map(p => `<div role="tabpanel" id="pane-${p}" aria-labelledby="tab-${p}"><p class="lead">${PHASES[p].lead}</p>${PHASES[p].cats.map(section).join('')}</div>`).join('')}</main>`;
+  phases().forEach(p => $('tab-' + p).addEventListener('click', () => show(p)));
   document.querySelectorAll('input[type=file]').forEach(i => i.addEventListener('change', () => { add(i.dataset.cat, i.files); i.value = ''; }));
   $('retry').addEventListener('click', () => { jobs.forEach(j => { if (j.state === 'fail' && !j.fatal) set(j, 'wait'); }); pump(); });
   addEventListener('beforeunload', e => { if (jobs.some(j => j.state === 'wait' || j.state === 'send')) { e.preventDefault(); e.returnValue = ''; } });
-  Object.keys(CATS).forEach(count);
+  phases().forEach(p => PHASES[p].cats.forEach(count));
   show(D.phase);
 }
 }
@@ -120,7 +121,7 @@ open_();
 function section(c) {
   const k = CATS[c];
   return `<section><h2>${k.title}<span id="n-${c}"></span></h2><p>${k.hint}</p>
-    ${k.must ? `<div class="must"><b>${k.must.title}</b><ol>${k.must.items.map(x => `<li>${x}</li>`).join('')}</ol></div>` : ''}
+    ${k.must && !D.only ? `<div class="must"><b>${k.must.title}</b><ol>${k.must.items.map(x => `<li>${x}</li>`).join('')}</ol></div>` : ''}
     <div class="pick${k.pdf ? ' three' : ''}"><label>사진 고르기<input type="file" accept="image/*" multiple data-cat="${c}"></label>
     <label>바로 찍기<input type="file" accept="image/*" capture="environment" data-cat="${c}"></label>
     ${k.pdf ? `<label class="pdf">PDF<input type="file" accept="application/pdf" multiple data-cat="${c}"></label>` : ''}</div>
@@ -128,11 +129,12 @@ function section(c) {
 }
 function show(p) {
   document.body.className = p;
-  Object.keys(PHASES).forEach(x => { $('pane-' + x).hidden = x !== p; $('tab-' + x).setAttribute('aria-selected', x === p); });
+  phases().forEach(x => { $('pane-' + x).hidden = x !== p; $('tab-' + x).setAttribute('aria-selected', x === p); });
 }
 function count(c) {
-  const n = D.counts[c] || 0;
-  $('n-' + c).textContent = n ? n + '장 올림' : '아직 없음';
+  // 시공 후 칸은 다른 팀과 함께 쓰므로, 시공 후만 보이는 주소에서는 지금 올린 장수만 보여 줍니다.
+  const n = D.only ? jobs.filter(j => j.cat === c && j.state === 'done').length : D.counts[c] || 0;
+  $('n-' + c).textContent = n ? n + '장 올림' : D.only ? '' : '아직 없음';
   $('n-' + c).className = n ? 'has' : '';
 }
 function stamp() {
@@ -172,7 +174,7 @@ function pump() {
     if (!j) return;
     running++;
     set(j, 'send');
-    send(j).then(n => { D.counts[j.cat] = Math.max(D.counts[j.cat] || 0, n); count(j.cat); j.file = null; set(j, 'done'); })
+    send(j).then(n => { D.counts[j.cat] = Math.max(D.counts[j.cat] || 0, n); j.file = null; set(j, 'done'); count(j.cat); })
       .catch(e => { j.why = e && e.message ? e.message.replace(/^(Error|Exception):\s*/, '') : '인터넷 연결을 확인해 주세요.'; set(j, 'fail'); })
       .finally(() => { running--; pump(); });
   }
