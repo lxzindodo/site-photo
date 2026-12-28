@@ -73,7 +73,7 @@ async function call(body) {
 }
 const PHASES = {
   before: { tab: '실측 시', lead: '실측지와 시공 전 사진을 올려 주세요. 꼼꼼한 실측, 친절한 응대 부탁드립니다.', cats: ['sheet', 'before'] },
-  after: { tab: '시공 후', lead: '하루종일 수고 많으셨습니다. 시공 후 사진을 올려 주세요.', cats: ['after'] },
+  after: { tab: '시공 후', lead: '오늘도 고객 만족 시공을 위해 수고해 주셔서 감사합니다. 시공 후 사진을 올려 주세요.', cats: ['after'] },
 };
 const phases = () => D.only ? [D.only] : Object.keys(PHASES);   // 타일·도장팀 주소는 시공 후만 보입니다.
 const CATS = {
