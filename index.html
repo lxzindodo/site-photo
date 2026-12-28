@@ -47,6 +47,24 @@ ul li.done b{background:var(--ok)}ul li.fail b{background:var(--bad)}
 #bar.done{background:var(--ok)}#bar.fail{background:var(--bad)}
 #bar div{max-width:560px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px}
 #bar button{flex:none;font:inherit;min-height:44px;padding:0 16px;border:0;border-radius:8px;background:#fff;color:var(--bad);white-space:nowrap}
+/* 오늘 실측 현장 목록 */
+body.day{padding-bottom:24px}
+.prog{height:8px;border-radius:4px;background:rgba(255,255,255,.3);margin-top:12px;overflow:hidden}
+.prog i{display:block;height:100%;background:#fff}
+.day h2{display:block;padding:10px 20px;font-size:16px;background:var(--tint);color:var(--blue)}
+.day h2.ok{background:#e2f2ea;color:var(--ok)}.day h2.off{background:#f0f0f2;color:var(--sub)}
+article{padding:14px 20px 16px;border-bottom:1px solid var(--line)}
+article strong{font-size:20px;font-weight:800}
+article .time{float:right;font-size:15px;font-weight:700;background:#ffe27a;border-radius:6px;padding:3px 9px}
+article p{margin:3px 0 0;font-size:16px;color:var(--sub)}
+article.off strong,article.off p{text-decoration:line-through;color:var(--sub)}
+.go{display:grid;grid-template-columns:1fr 1fr 2fr;gap:8px;margin-top:12px}
+.go a,.more{display:flex;align-items:center;justify-content:center;min-height:50px;border-radius:10px;border:2px solid var(--blue);color:var(--blue);font-weight:700;text-decoration:none;text-align:center;font-size:16px}
+.go a.up{background:var(--blue);color:#fff;font-size:17px;grid-column:3}
+.go .wait{grid-column:3;font-size:14px;line-height:1.35;color:var(--sub);align-self:center}
+.more{border:0;min-height:44px;justify-content:flex-start;text-decoration:underline;color:var(--ok)}
+.back{display:inline-flex;align-items:center;min-height:40px;margin:-6px 0 2px;color:#fff;font-size:15px;font-weight:700}
+a:focus-visible,button:focus-visible{outline:3px solid #ffb300;outline-offset:2px}
 .closed{padding:72px 24px;text-align:center}
 .closed button{font:inherit;font-weight:700;min-height:50px;padding:0 24px;border:0;border-radius:10px;background:var(--blue);color:#fff}
 [hidden]{display:none!important}
@@ -58,7 +76,7 @@ ul li.done b{background:var(--ok)}ul li.fail b{background:var(--bad)}
 <script>
 {
 const API = 'https://script.google.com/macros/s/AKfycbyONAPyOFbxnheH-uEQ8bAJvTwAiiRylosGuw81fMzuZJ5wkGtUQCZ7YFKmxHTFPwE2/exec';
-const KEY = new URLSearchParams(location.search).get('k') || '';
+const Q = new URLSearchParams(location.search), KEY = Q.get('k') || '', DAY = Q.get('d') || '';   // k: 고객 한 곳, d: 오늘 실측 현장 목록
 let D = { ok: false, counts: {} };
 // 구글 로그인 정보를 보내지 않으므로(omit) 구글 계정이 몇 개든 똑같이 열립니다.
 async function call(body) {
@@ -95,6 +113,11 @@ function closed(title, text, again) {
 }
 function open_() {
   $('app').innerHTML = '<div class="closed" role="status"><p>현장 정보를 불러오는 중이에요.</p></div>';
+  if (DAY && !KEY) {
+    call({ op: 'day', d: DAY }).then(r => drawDay(r.data))
+      .catch(() => closed('불러오지 못했어요', '인터넷 연결을 확인하고 다시 열어 주세요.', true));
+    return;
+  }
   if (!KEY) { D = { ok: false }; draw_(); return; }
   call({ op: 'open' }).then(r => { D = r.data; draw_(); })
     .catch(() => closed('불러오지 못했어요', '인터넷 연결을 확인하고 다시 열어 주세요.', true));
@@ -105,7 +128,7 @@ if (!D.ok) {
 } else {
   const when = [day(D.survey) && '실측 ' + day(D.survey), day(D.work) && '시공 ' + day(D.work)].filter(Boolean).join(' · ');
   $('app').innerHTML =
-    `<header><div><h1>${esc(D.name)} 고객님 현장</h1><p>${esc([D.address, D.complex].filter(Boolean).join(' '))}</p>${when ? `<p class="when">${when}</p>` : ''}</div></header>
+    `<header><div>${DAY ? `<a class="back" href="?d=${encodeURIComponent(DAY)}">← 오늘 현장 목록</a>` : ''}<h1>${esc(D.name)} 고객님 현장</h1><p>${esc([D.address, D.complex].filter(Boolean).join(' '))}</p>${when ? `<p class="when">${when}</p>` : ''}</div></header>
     <main><div class="tabs" role="tablist"${D.only ? ' hidden' : ''}>${phases().map(p => `<button role="tab" id="tab-${p}" aria-controls="pane-${p}">${PHASES[p].tab}</button>`).join('')}</div>
     ${phases().map(p => `<div role="tabpanel" id="pane-${p}" aria-labelledby="tab-${p}"><p class="lead">${PHASES[p].lead}</p>${PHASES[p].cats.map(section).join('')}</div>`).join('')}</main>`;
   phases().forEach(p => $('tab-' + p).addEventListener('click', () => show(p)));
@@ -117,6 +140,27 @@ if (!D.ok) {
 }
 }
 open_();
+// 사진을 올리고 뒤로 돌아오면 목록을 새로 읽습니다.
+addEventListener('pageshow', e => { if (e.persisted && DAY && !KEY) open_(); });
+
+function drawDay(L) {
+  if (!L.ok) {
+    closed(L.old ? '지난 목록이에요' : '열 수 없는 주소예요', L.old ? '실측일이 지나 목록을 닫았어요. 사진을 더 올려야 하면 담당자에게 알려 주세요.' : '카톡으로 받은 버튼을 다시 눌러 보시고, 그래도 안 되면 담당자에게 알려 주세요.');
+    return;
+  }
+  const live = L.sites.filter(s => !s.off), left = live.filter(s => !s.done), ok = live.filter(s => s.done), off = L.sites.filter(s => s.off);
+  const info = s => `${s.time && !s.done ? `<span class="time">${esc(s.time)}</span>` : ''}<strong>${esc(s.name)}</strong> 고객님<p>${[s.complex, s.address].filter(Boolean).map(esc).join('<br>')}</p>`;
+  const up = s => `?k=${encodeURIComponent(s.k)}&d=${encodeURIComponent(DAY)}`;
+  const card = s => `<article>${info(s)}<div class="go">${s.tel ? `<a href="tel:${esc(s.tel.replace(/[^\d+]/g, ''))}">전화</a>` : ''}${s.address ? `<a href="https://map.naver.com/p/search/${encodeURIComponent(s.address)}" target="_blank" rel="noopener">지도</a>` : ''}${s.k ? `<a class="up" href="${up(s)}">사진 올리기</a>` : '<span class="wait">사진 올리는 화면을 준비하고 있어요. 10분 뒤에 다시 열어 주세요.</span>'}</div></article>`;
+  const areas = [...new Set(left.map(s => s.area))];
+  document.body.className = 'day';
+  document.title = '오늘 실측 현장';
+  $('app').innerHTML = `<header><div><h1>${live.length ? `${L.today ? '오늘 ' : ''}실측 ${live.length}곳` : '실측 현장이 없어요'}</h1><p class="when">${esc(L.when)} · ${esc(L.vendor)}${live.length ? ' · ' + (left.length ? left.length + '곳 남았어요' : '모두 끝났어요') : ''}</p>${live.length ? `<div class="prog"><i style="width:${ok.length / live.length * 100}%"></i></div>` : ''}</div></header><main>`
+    + areas.map(a => `<h2>${esc(a)}</h2>` + left.filter(s => s.area === a).map(card).join('')).join('')
+    + (ok.length ? `<h2 class="ok">완료 ${ok.length}곳</h2>` + ok.map(s => `<article>${info(s)}${s.k ? `<a class="more" href="${up(s)}">사진 더 올리기</a>` : ''}</article>`).join('') : '')
+    + (off.length ? `<h2 class="off">취소·연기 ${off.length}곳, 가지 않으셔도 됩니다</h2>` + off.map(s => `<article class="off">${info(s)}</article>`).join('') : '')
+    + '</main>';
+}
 
 function section(c) {
   const k = CATS[c];
