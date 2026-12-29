@@ -52,7 +52,7 @@ body.day{padding-bottom:24px}
 .prog{height:8px;border-radius:4px;background:rgba(255,255,255,.3);margin-top:12px;overflow:hidden}
 .prog i{display:block;height:100%;background:#fff}
 .day h2{display:block;padding:10px 20px;font-size:16px;background:var(--tint);color:var(--blue)}
-.day h2.ok{background:#e2f2ea;color:var(--ok)}.day h2.off{background:#f0f0f2;color:var(--sub)}
+.day h2.ok{background:#e2f2ea;color:var(--ok)}.day h2.warn{background:#ffe9d6;color:#8a3d00}article p.why{color:#8a3d00;font-weight:700}.day h2.off{background:#f0f0f2;color:var(--sub)}
 article{padding:14px 20px 16px;border-bottom:1px solid var(--line)}
 article strong{font-size:20px;font-weight:800}
 article .time{float:right;font-size:15px;font-weight:700;background:#ffe27a;border-radius:6px;padding:3px 9px}
@@ -107,7 +107,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s || '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const day = s => { const m = String(s || '').match(/(\d{4})\D+(\d+)\D+(\d+)/); return m ? +m[2] + '월 ' + +m[3] + '일' : ''; };
 const jobs = [];
-let running = 0;
+let running = 0, seen = '';   // seen: 직접 고른 탭
 
 function closed(title, text, again) {
   $('app').innerHTML = '<div class="closed"><h1>' + title + '</h1><p>' + text + '</p>' + (again ? '<button id="again">다시 열기</button>' : '') + '</div>';
@@ -124,12 +124,21 @@ function open_() {
       note('바뀐 내용이 있는지 확인하고 있어요');
       call({ op: 'day', d: DAY }).then(n => { if (same(n.data) !== same(r.data)) drawDay(n.data); note(''); })
         .catch(() => note('최신 내용을 확인하지 못했어요. 화면을 새로 고쳐 주세요.'));
-    }).catch(() => closed('불러오지 못했어요', '인터넷 연결을 확인하고 다시 열어 주세요.', true));
+    }).catch(() => closed('불러오지 못했어요', '아래 버튼을 눌러 다시 열어 주세요. 계속 안 되면 사무실에 전화해 주세요.', true));
     return;
   }
   if (!KEY) { D = { ok: false }; draw_(); return; }
-  call({ op: 'open' }).then(r => { D = r.data; draw_(); })
-    .catch(() => closed('불러오지 못했어요', '인터넷 연결을 확인하고 다시 열어 주세요.', true));
+  // 저장해 둔 내용을 먼저 보여 주고, 일정에서 새로 읽은 내용이 다르면 바꿉니다. 사진을 올리는 중이면 장수만 고칩니다.
+  call({ op: 'open', quick: 1 }).then(r => {
+    D = r.data; draw_();
+    if (!D.saved) return;
+    const first = JSON.stringify(Object.assign({}, D, { saved: 0 }));
+    call({ op: 'open' }).then(n => {
+      if (JSON.stringify(Object.assign({}, n.data, { saved: 0 })) === first) return;
+      if (!jobs.length) { D = n.data; draw_(); if (seen && phases().includes(seen)) show(seen); }
+      else if (n.data.ok) Object.keys(CATS).forEach(c => { D.counts[c] = Math.max(D.counts[c] || 0, n.data.counts[c] || 0); if ($('n-' + c)) count(c); });
+    }).catch(() => {});
+  }).catch(() => closed('불러오지 못했어요', '인터넷 연결을 확인하고 다시 열어 주세요.', true));
 }
 function draw_() {
 if (!D.ok) {
@@ -140,7 +149,7 @@ if (!D.ok) {
     `<header><div>${DAY ? `<a class="back" href="?d=${encodeURIComponent(DAY)}">← 오늘 현장 목록</a>` : ''}<h1>${esc(D.name)} 고객님 현장</h1><p>${esc([D.address, D.complex].filter(Boolean).join(' '))}</p>${when ? `<p class="when">${when}</p>` : ''}</div></header>
     <main><div class="tabs" role="tablist"${D.only ? ' hidden' : ''}>${phases().map(p => `<button role="tab" id="tab-${p}" aria-controls="pane-${p}">${PHASES[p].tab}</button>`).join('')}</div>
     ${phases().map(p => `<div role="tabpanel" id="pane-${p}" aria-labelledby="tab-${p}"><p class="lead">${PHASES[p].lead}</p>${PHASES[p].cats.map(section).join('')}</div>`).join('')}</main>`;
-  phases().forEach(p => $('tab-' + p).addEventListener('click', () => show(p)));
+  phases().forEach(p => $('tab-' + p).addEventListener('click', () => { seen = p; show(p); }));
   document.querySelectorAll('input[type=file]').forEach(i => i.addEventListener('change', () => { add(i.dataset.cat, i.files); i.value = ''; }));
   $('retry').addEventListener('click', () => { jobs.forEach(j => { if (j.state === 'fail' && !j.fatal) set(j, 'wait'); }); pump(); });
   addEventListener('beforeunload', e => { if (jobs.some(j => j.state === 'wait' || j.state === 'send')) { e.preventDefault(); e.returnValue = ''; } });
@@ -163,14 +172,16 @@ function drawDay(L) {
     closed(L.old ? '지난 목록이에요' : '열 수 없는 주소예요', L.old ? '실측일이 지나 목록을 닫았어요. 사진을 더 올려야 하면 담당자에게 알려 주세요.' : '카톡으로 받은 버튼을 다시 눌러 보시고, 그래도 안 되면 담당자에게 알려 주세요.');
     return;
   }
-  const live = L.sites.filter(s => !s.off), left = live.filter(s => !s.done), ok = live.filter(s => s.done), off = L.sites.filter(s => s.off);
+  const warn = L.sites.filter(s => s.why), live = L.sites.filter(s => !s.off && !s.why), left = live.filter(s => !s.done), ok = live.filter(s => s.done), off = L.sites.filter(s => s.off);
   const info = s => `${s.time && !s.done ? `<span class="time">${esc(s.time)}</span>` : ''}<strong>${esc(s.name)}</strong> 고객님<p>${[s.complex, s.address].filter(Boolean).map(esc).join('<br>')}</p>`;
   const up = s => `?k=${encodeURIComponent(s.k)}&d=${encodeURIComponent(DAY)}`;
   const card = s => `<article>${info(s)}<div class="go">${s.tel ? `<a href="tel:${esc(s.tel.replace(/[^\d+]/g, ''))}">전화</a>` : ''}${s.address ? `<a href="https://map.naver.com/p/search/${encodeURIComponent(s.address)}" target="_blank" rel="noopener">지도</a>` : ''}${s.k ? `<a class="up" href="${up(s)}">사진 올리기</a>` : '<span class="wait">사진 올리는 화면을 준비하고 있어요. 10분 뒤에 다시 열어 주세요.</span>'}</div></article>`;
   const areas = [...new Set(left.map(s => s.area))];
   document.body.className = 'day';
   document.title = '오늘 실측 현장';
-  $('app').innerHTML = `<header><div><h1>${live.length ? `${L.today ? '오늘 ' : ''}실측 ${live.length}곳` : '실측 현장이 없어요'}</h1><p class="when">${esc(L.when)} · ${esc(L.vendor)}${live.length ? ' · ' + (left.length ? left.length + '곳 남았어요' : '모두 끝났어요') : ''}</p>${live.length ? `<div class="prog"><i style="width:${ok.length / live.length * 100}%"></i></div>` : ''}</div></header><main>`
+  $('app').innerHTML = `<header><div><h1>${live.length ? `${L.today ? '오늘 ' : ''}실측 ${live.length}곳` : warn.length ? '일정이 바뀌었어요' : off.length ? '실측이 취소·연기됐어요' : '현장을 찾지 못했어요'}</h1><p class="when">${esc(L.when)} · ${esc(L.vendor)}${live.length ? ' · ' + (left.length ? left.length + '곳 남았어요' : '모두 끝났어요') : ''}</p>${live.length ? `<div class="prog"><i style="width:${ok.length / live.length * 100}%"></i></div>` : ''}</div></header><main>`
+    + (L.sites.length ? '' : '<p class="lead">카톡에 적힌 현장이 보이지 않으면 사무실에 전화해서 확인해 주세요.</p>')
+    + (warn.length ? `<h2 class="warn">일정이 바뀐 ${warn.length}곳, 가기 전에 사무실에 확인해 주세요</h2>` + warn.map(s => `<article>${info(s)}<p class="why">${esc(s.why)}</p></article>`).join('') : '')
     + areas.map(a => `<h2>${esc(a)}</h2>` + left.filter(s => s.area === a).map(card).join('')).join('')
     + (ok.length ? `<h2 class="ok">완료 ${ok.length}곳</h2>` + ok.map(s => `<article>${info(s)}${s.k ? `<a class="more" href="${up(s)}">사진 더 올리기</a>` : ''}</article>`).join('') : '')
     + (off.length ? `<h2 class="off">취소·연기 ${off.length}곳, 가지 않으셔도 됩니다</h2>` + off.map(s => `<article class="off">${info(s)}</article>`).join('') : '')
