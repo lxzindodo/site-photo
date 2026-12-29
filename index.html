@@ -68,6 +68,8 @@ a:focus-visible,button:focus-visible{outline:3px solid #ffb300;outline-offset:2p
 .closed{padding:72px 24px;text-align:center}
 .closed button{font:inherit;font-weight:700;min-height:50px;padding:0 24px;border:0;border-radius:10px;background:var(--blue);color:#fff}
 [hidden]{display:none!important}
+#note{position:fixed;left:0;right:0;bottom:0;margin:0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:#e4eafc;color:#1c2b4a;font-size:15px;text-align:center}
+#note[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -114,8 +116,15 @@ function closed(title, text, again) {
 function open_() {
   $('app').innerHTML = '<div class="closed" role="status"><p>현장 정보를 불러오는 중이에요.</p></div>';
   if (DAY && !KEY) {
-    call({ op: 'day', d: DAY }).then(r => drawDay(r.data))
-      .catch(() => closed('불러오지 못했어요', '인터넷 연결을 확인하고 다시 열어 주세요.', true));
+    // 저장해 둔 목록을 먼저 보여 주고, 시트에서 새로 읽은 내용이 다르면 바꿉니다.
+    call({ op: 'day', d: DAY, quick: 1 }).then(r => {
+      drawDay(r.data);
+      if (!r.data.saved) return;
+      const same = x => JSON.stringify(Object.assign({}, x, { saved: 0 }));
+      note('바뀐 내용이 있는지 확인하고 있어요');
+      call({ op: 'day', d: DAY }).then(n => { if (same(n.data) !== same(r.data)) drawDay(n.data); note(''); })
+        .catch(() => note('최신 내용을 확인하지 못했어요. 화면을 새로 고쳐 주세요.'));
+    }).catch(() => closed('불러오지 못했어요', '인터넷 연결을 확인하고 다시 열어 주세요.', true));
     return;
   }
   if (!KEY) { D = { ok: false }; draw_(); return; }
@@ -143,6 +152,12 @@ open_();
 // 사진을 올리고 뒤로 돌아오면 목록을 새로 읽습니다.
 addEventListener('pageshow', e => { if (e.persisted && DAY && !KEY) open_(); });
 
+function note(text) {
+  let n = $('note');
+  if (!n) { n = document.createElement('p'); n.id = 'note'; n.setAttribute('role', 'status'); document.body.append(n); }
+  n.textContent = text;
+  n.hidden = !text;
+}
 function drawDay(L) {
   if (!L.ok) {
     closed(L.old ? '지난 목록이에요' : '열 수 없는 주소예요', L.old ? '실측일이 지나 목록을 닫았어요. 사진을 더 올려야 하면 담당자에게 알려 주세요.' : '카톡으로 받은 버튼을 다시 눌러 보시고, 그래도 안 되면 담당자에게 알려 주세요.');
