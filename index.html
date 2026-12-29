@@ -107,6 +107,12 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s || '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const day = s => { const m = String(s || '').match(/(\d{4})\D+(\d+)\D+(\d+)/); return m ? +m[2] + '월 ' + +m[3] + '일' : ''; };
 const jobs = [];
+// 이 창에서 한 번 본 내용은 휴대폰에 잠깐 두었다가 바로 보여 줍니다. 창을 닫으면 지워집니다.
+const kept = k => { try { return JSON.parse(sessionStorage.getItem(k)); } catch (e) { return null; } };
+const keep = (k, v) => { try { if (v && v.ok) sessionStorage.setItem(k, JSON.stringify(v)); else sessionStorage.removeItem(k); } catch (e) {} };
+const first_ = (slot, body) => { const v = kept(slot); return v ? Promise.resolve({ data: Object.assign(v, { saved: true }) }) : call(Object.assign({ quick: 1 }, body)).then(r => { keep(slot, r.data); return r; }); };
+// 목록을 보는 동안 각 현장의 올리기 화면을 미리 받아 둡니다.
+const ahead = L => (L.sites || []).filter(s => s.k && !kept('open:' + s.k)).reduce((p, s) => p.then(() => call({ op: 'open', quick: 1, k: s.k })).then(r => keep('open:' + s.k, r.data)).catch(() => {}), Promise.resolve());
 let running = 0, seen = '';   // seen: 직접 고른 탭
 
 function closed(title, text, again) {
@@ -117,23 +123,24 @@ function open_() {
   $('app').innerHTML = '<div class="closed" role="status"><p>현장 정보를 불러오는 중이에요.</p></div>';
   if (DAY && !KEY) {
     // 저장해 둔 목록을 먼저 보여 주고, 시트에서 새로 읽은 내용이 다르면 바꿉니다.
-    call({ op: 'day', d: DAY, quick: 1 }).then(r => {
-      drawDay(r.data);
+    first_('day:' + DAY, { op: 'day', d: DAY }).then(r => {
+      drawDay(r.data); ahead(r.data);
       if (!r.data.saved) return;
       const same = x => JSON.stringify(Object.assign({}, x, { saved: 0 }));
       note('바뀐 내용이 있는지 확인하고 있어요');
-      call({ op: 'day', d: DAY }).then(n => { if (same(n.data) !== same(r.data)) drawDay(n.data); note(''); })
+      call({ op: 'day', d: DAY }).then(n => { keep('day:' + DAY, n.data); if (same(n.data) !== same(r.data)) { drawDay(n.data); ahead(n.data); } note(''); })
         .catch(() => note('최신 내용을 확인하지 못했어요. 화면을 새로 고쳐 주세요.'));
     }).catch(() => closed('불러오지 못했어요', '아래 버튼을 눌러 다시 열어 주세요. 계속 안 되면 사무실에 전화해 주세요.', true));
     return;
   }
   if (!KEY) { D = { ok: false }; draw_(); return; }
   // 저장해 둔 내용을 먼저 보여 주고, 일정에서 새로 읽은 내용이 다르면 바꿉니다. 사진을 올리는 중이면 장수만 고칩니다.
-  call({ op: 'open', quick: 1 }).then(r => {
+  first_('open:' + KEY, { op: 'open' }).then(r => {
     D = r.data; draw_();
     if (!D.saved) return;
     const first = JSON.stringify(Object.assign({}, D, { saved: 0 }));
     call({ op: 'open' }).then(n => {
+      keep('open:' + KEY, n.data);
       if (JSON.stringify(Object.assign({}, n.data, { saved: 0 })) === first) return;
       if (!jobs.length) { D = n.data; draw_(); if (seen && phases().includes(seen)) show(seen); }
       else if (n.data.ok) Object.keys(CATS).forEach(c => { D.counts[c] = Math.max(D.counts[c] || 0, n.data.counts[c] || 0); if ($('n-' + c)) count(c); });
@@ -244,7 +251,7 @@ function pump() {
     if (!j) return;
     running++;
     set(j, 'send');
-    send(j).then(n => { D.counts[j.cat] = Math.max(D.counts[j.cat] || 0, n); j.file = null; set(j, 'done'); count(j.cat); })
+    send(j).then(n => { D.counts[j.cat] = Math.max(D.counts[j.cat] || 0, n); keep('open:' + KEY, D); j.file = null; set(j, 'done'); count(j.cat); })
       .catch(e => { j.why = e && e.message ? e.message.replace(/^(Error|Exception):\s*/, '') : '인터넷 연결을 확인해 주세요.'; set(j, 'fail'); })
       .finally(() => { running--; pump(); });
   }
