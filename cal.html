@@ -129,7 +129,10 @@ function openOne(e){const my=++seen;show(e.title,b=>{
     let t=r.text;if(/<br|<\/\w+>/i.test(t))t=new DOMParser().parseFromString(t.replace(/<br\s*\/?>/gi,'\n'),'text/html').body.textContent;
     linkify(tx,t||'적힌 내용이 없습니다.')}).catch(x=>{if(my===seen)tx.textContent=x.message})})}
 $('pick').onclick=()=>show('보고 싶은 캘린더',b=>{if(!data){b.append(el('p','','불러오는 중입니다.'));return}
-  data.cals.forEach(c=>{const l=el('label','li'),i=el('input');i.type='checkbox';i.checked=!off.has(c.no);i.onchange=()=>{i.checked?off.delete(c.no):off.add(c.no);store.set('calOff',JSON.stringify([...off]));draw()};l.append(i,el('span','',c.name));b.append(l)})});
+  const boxes=[],row=(t,fn)=>{const l=el('label','li'),i=el('input');i.type='checkbox';i.onchange=()=>{fn(i.checked);store.set('calOff',JSON.stringify([...off]));sync();draw()};l.append(i,el('span','',t));b.append(l);return i};
+  const every=row('전체 선택',on=>data.cals.forEach(c=>on?off.delete(c.no):off.add(c.no)));every.parentNode.style.fontWeight='600';
+  data.cals.forEach(c=>boxes.push([row(c.name,on=>on?off.delete(c.no):off.add(c.no)),c.no]));
+  const sync=()=>{let n=0;boxes.forEach(([i,no])=>{i.checked=!off.has(no);n+=i.checked});every.checked=n===boxes.length;every.indeterminate=n>0&&n<boxes.length};sync()});
 $('dx').onclick=()=>$('dlg').close();$('dlg').onclick=e=>{if(e.target===$('dlg'))$('dlg').close()};$('dlg').onclose=()=>seen++;
 const go=n=>{base=new Date(base.getFullYear(),base.getMonth()+n,1);load()};
 $('prev').onclick=()=>go(-1);$('next').onclick=()=>go(1);$('fresh').onclick=()=>load(true);
