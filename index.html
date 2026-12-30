@@ -77,7 +77,7 @@ a:focus-visible,button:focus-visible{outline:3px solid #ffb300;outline-offset:2p
 <div id="bar" role="status" hidden><div><span id="msg"></span><button id="retry" hidden>다시 올리기</button></div></div>
 <script>
 {
-const API = 'https://script.google.com/macros/s/AKfycbyONAPyOFbxnheH-uEQ8bAJvTwAiiRylosGuw81fMzuZJ5wkGtUQCZ7YFKmxHTFPwE2/exec';
+const API = 'https://script.google.com/macros/s/AKfycbyCEHey5DLEHXrJfh2AyajRFuRFnq7mtYuklOMdmvKqkysMOyytA93FXuGg99TIfB98LA/exec';
 const Q = new URLSearchParams(location.search), KEY = Q.get('k') || '', DAY = Q.get('d') || '';   // k: 고객 한 곳, d: 오늘 실측 현장 목록
 let D = { ok: false, counts: {} };
 // 구글 로그인 정보를 보내지 않으므로(omit) 구글 계정이 몇 개든 똑같이 열립니다.
